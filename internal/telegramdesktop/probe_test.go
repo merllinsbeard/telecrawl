@@ -72,3 +72,32 @@ func TestProbeDetectsPostboxStore(t *testing.T) {
 		t.Fatal("expected account path to look like Postbox")
 	}
 }
+
+func TestProbeDetectsTelegram134PostboxLane(t *testing.T) {
+	dir := t.TempDir()
+	lane := filepath.Join(dir, "stable")
+	dbDir := filepath.Join(lane, "account-123", "postbox", "db")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Telegram 13.4 replaces .tempkeyEncrypted with an empty guard directory.
+	if err := os.Mkdir(filepath.Join(lane, ".tempkeyEncrypted"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lane, ".tempkeyEncrypted.v2"), []byte("TGKEY003"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dbDir, "db_sqlite"), []byte("SQLite format 3\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	report := Probe(context.Background(), Options{Path: dir})
+	if report.Store != "telegram-macos-postbox" || report.KeyFiles != 1 {
+		t.Fatalf("store = %q, key_files = %d, want telegram-macos-postbox with 1 key", report.Store, report.KeyFiles)
+	}
+	for _, path := range []string{dir, lane, filepath.Join(lane, "account-123")} {
+		if !LooksLikePostbox(path) {
+			t.Fatalf("expected %s to look like Postbox", path)
+		}
+	}
+}

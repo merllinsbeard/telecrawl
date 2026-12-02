@@ -192,6 +192,15 @@ visible through `telecrawl contacts`. `--fetch-media` also uses the existing
 native Telegram session to fetch missing cloud media when account auth data is
 present; this does not launch Telegram or start a login/2FA flow.
 
+Telegram for macOS 13.4 and newer seals the database key in `.tempkeyEncrypted.v2`
+with a device key kept in the login keychain (service
+`org.telegram.database.device-key.v1`, account `profile.stable` or
+`profile.appstore`). `telecrawl` reads it through `/usr/bin/security`. The item
+trusts only Telegram, so run the first import from a logged-in GUI session and
+click "Always Allow" when macOS asks; later runs, including LaunchAgents, read it
+silently. SSH sessions cannot answer the prompt. A local Telegram passcode or an
+unfinished key rotation stops the import with an explicit error.
+
 Native Postbox messages with a thread ID preserve their author, flags, tags, and
 text. Reimport affected chats to refresh messages decoded by older versions.
 

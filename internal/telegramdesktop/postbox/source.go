@@ -51,20 +51,24 @@ func DiscoverSources(sourceArg string) ([]Source, error) {
 		root = expanded
 	}
 	if fileExists(filepath.Join(root, "postbox", "db", "db_sqlite")) {
+		keyPath := LaneKeyPath(filepath.Dir(root))
+		if keyPath == "" {
+			keyPath = filepath.Join(filepath.Dir(root), KeyFileNames[0])
+		}
 		return []Source{{
 			AccountID: filepath.Base(root),
-			KeyPath:   filepath.Join(filepath.Dir(root), ".tempkeyEncrypted"),
+			KeyPath:   keyPath,
 			DBPath:    filepath.Join(root, "postbox", "db", "db_sqlite"),
 		}}, nil
 	}
 
 	var lanes []string
-	if fileExists(filepath.Join(root, ".tempkeyEncrypted")) {
+	if LaneKeyPath(root) != "" {
 		lanes = append(lanes, root)
 	}
 	for _, name := range []string{"stable", "appstore"} {
 		lane := filepath.Join(root, name)
-		if fileExists(filepath.Join(lane, ".tempkeyEncrypted")) {
+		if LaneKeyPath(lane) != "" {
 			lanes = append(lanes, lane)
 		}
 	}
@@ -76,7 +80,7 @@ func DiscoverSources(sourceArg string) ([]Source, error) {
 					continue
 				}
 				lane := filepath.Join(root, entry.Name())
-				if fileExists(filepath.Join(lane, ".tempkeyEncrypted")) {
+				if LaneKeyPath(lane) != "" {
 					lanes = append(lanes, lane)
 				}
 			}
@@ -95,8 +99,8 @@ func DiscoverSources(sourceArg string) ([]Source, error) {
 			}
 			accountPath := filepath.Join(lane, entry.Name())
 			dbPath := filepath.Join(accountPath, "postbox", "db", "db_sqlite")
-			keyPath := filepath.Join(lane, ".tempkeyEncrypted")
-			if fileExists(keyPath) && fileExists(dbPath) {
+			keyPath := LaneKeyPath(lane)
+			if keyPath != "" && fileExists(dbPath) {
 				sources = append(sources, Source{
 					AccountID: filepath.Base(lane) + "/" + entry.Name(),
 					KeyPath:   keyPath,

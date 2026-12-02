@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/openclaw/telecrawl/internal/localfile"
+	postboxpkg "github.com/openclaw/telecrawl/internal/telegramdesktop/postbox"
 )
 
 const maxProbeBytes = 16
@@ -169,7 +171,7 @@ func LooksLikePostbox(path string) bool {
 		path = DefaultPostboxPath()
 	}
 	root := filepath.Clean(path)
-	if hasPostboxAccount(root) && fileExists(filepath.Join(filepath.Dir(root), ".tempkeyEncrypted")) {
+	if hasPostboxAccount(root) && postboxpkg.LaneKeyPath(filepath.Dir(root)) != "" {
 		return true
 	}
 	if hasPostboxLane(root) {
@@ -193,7 +195,7 @@ func LooksLikePostbox(path string) bool {
 }
 
 func hasPostboxLane(path string) bool {
-	if !fileExists(filepath.Join(path, ".tempkeyEncrypted")) {
+	if postboxpkg.LaneKeyPath(path) == "" {
 		return false
 	}
 	matches, err := filepath.Glob(filepath.Join(path, "account-*", "postbox", "db", "db_sqlite"))
@@ -226,7 +228,7 @@ func sniffRootedFile(root, path string) (string, bool) {
 	}
 	buf := header[:n]
 	switch {
-	case filepath.Base(path) == ".tempkeyEncrypted":
+	case slices.Contains(postboxpkg.KeyFileNames, filepath.Base(path)):
 		return "postbox-key", true
 	case filepath.Base(path) == "db_sqlite" && filepath.Base(filepath.Dir(path)) == "db" && filepath.Base(filepath.Dir(filepath.Dir(path))) == "postbox":
 		return "postbox-db", true
