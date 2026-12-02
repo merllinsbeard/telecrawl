@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Read the native macOS database key from Telegram 13.4's `.tempkeyEncrypted.v2` envelope (`TGKEY002`, and device-bound `TGKEY003` through the login keychain), and discover lanes whose legacy `.tempkeyEncrypted` is now a directory.
+- Add `import --from-server` to import a native macOS account's full history from Telegram's servers through its existing session, without reading the Postbox database or key.
 - Refresh Telegram, CrawlKit, SQLite and analysis dependencies; build with Go 1.27.4 while retaining the Go 1.27.0 language baseline and SQLite's paired libc version.
 
 ## 0.6.0 - 2026-11-05

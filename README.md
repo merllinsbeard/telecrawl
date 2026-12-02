@@ -201,6 +201,20 @@ click "Always Allow" when macOS asks; later runs, including LaunchAgents, read i
 silently. SSH sessions cannot answer the prompt. A local Telegram passcode or an
 unfinished key rotation stops the import with an explicit error.
 
+`--from-server` imports the native macOS account from Telegram's servers instead
+of the local Postbox cache, through the session in `accounts-shared-data`. It
+fetches full dialog, topic and message history the way Telegram Desktop `tdata`
+imports do, honours `--chat`, `--dialogs-limit`, `--messages-limit` and
+`--fetch-media`, and never reads the Postbox database or its key. It sends only
+read requests (no read receipts or other account changes). Without `--path` it
+uses the Telegram for macOS group container; with several logged-in accounts,
+pass one account directory. Server imports carry their own source identity, so
+import them into a separate archive or use `--restore`:
+
+```bash
+telecrawl --db ~/.telecrawl/server.db import --from-server --chat -1001234567890 --messages-limit 0
+```
+
 Native Postbox messages with a thread ID preserve their author, flags, tags, and
 text. Reimport affected chats to refresh messages decoded by older versions.
 

@@ -71,7 +71,7 @@ func TestAuditPostboxRequiresVerifiedAccountBeforeWrites(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := ValidateImportIdentity(ctx, root); err == nil {
+			if err := ValidateImportIdentity(ctx, root, false); err == nil {
 				t.Fatal("CLI identity preflight accepted an unverified source")
 			}
 			result, err := Import(ctx, ImportOptions{Path: root}, dbPath)

@@ -780,6 +780,24 @@ func TestImportRejectsReplaceWithAdoptSource(t *testing.T) {
 	}
 }
 
+func TestImportFromServerRejectsTDataBeforeOpeningArchive(t *testing.T) {
+	t.Parallel()
+	var out, errOut bytes.Buffer
+	printUsage(&out)
+	if !strings.Contains(out.String(), "--from-server imports the native macOS account from Telegram's servers") {
+		t.Fatalf("usage should document --from-server:\n%s", out.String())
+	}
+	dir := t.TempDir()
+	db := filepath.Join(dir, "archive.db")
+	err := Run(context.Background(), []string{"--db", db, "import", "--from-server", "--path", t.TempDir()}, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "--from-server needs a native Telegram for macOS source") {
+		t.Fatalf("error = %v, want tdata source rejected", err)
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatalf("archive stat = %v, want no archive created", err)
+	}
+}
+
 func TestImportRejectsRestoreWithChatOrAdoptSource(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{

@@ -24,7 +24,10 @@ type ImportOptions struct {
 	DialogsLimit  int
 	MessagesLimit int
 	ChatID        string
-	FetchMedia    bool
+	// FromServer imports a native macOS source's account from Telegram's
+	// servers through its existing session instead of reading Postbox.
+	FromServer bool
+	FetchMedia bool
 	// FetchMediaMaxAge skips remote fetches for messages older than this; zero fetches any age.
 	FetchMediaMaxAge time.Duration
 	// FetchMediaMaxBytes skips remote fetches whose declared size exceeds this; zero fetches any size.
@@ -55,13 +58,16 @@ type ImportResult struct {
 }
 
 func Import(ctx context.Context, opts ImportOptions, dbPath string) (ImportResult, error) {
-	source := resolveImportSource(strings.TrimSpace(opts.Path))
+	source := resolveImportSource(strings.TrimSpace(opts.Path), opts.FromServer)
 	canonicalPath, err := canonicalImportSourcePath(source.path)
 	if err != nil {
 		return ImportResult{}, fmt.Errorf("resolve Telegram source target: %w", err)
 	}
 	source.path = canonicalPath
 	source.postbox = LooksLikePostbox(source.path)
+	if opts.FromServer && !source.postbox {
+		return ImportResult{}, errFromServerSource(source.path)
+	}
 	archiveRoot := mediaArchiveDir(dbPath)
 	var verifiedRefs []ExistingMediaRef
 	if sameImportSourcePath(opts.ExistingMediaSourcePath, source.path) {
@@ -83,33 +89,21 @@ func Import(ctx context.Context, opts ImportOptions, dbPath string) (ImportResul
 		}
 		defer func() { _ = os.RemoveAll(mediaTempDir) }()
 	}
-	if source.postbox {
-		result, err := importPostboxGo(ctx, source.path, opts, dbPath, mediaTempDir)
-		if err != nil {
-			return ImportResult{}, err
-		}
-		result.Stats.SourcePathCanonical = true
-		archiveDir := importMediaArchiveDir(opts, dbPath)
-		roots := append(result.mediaRoots, mediaTempDir)
-		if len(verifiedRefs) != 0 {
-			roots = append(roots, archiveRoot)
-		}
-		if err := copyImportedContactAvatars(result.Contacts, archiveDir, roots...); err != nil {
-			return ImportResult{}, err
-		}
-		if err := copyImportedMedia(result.Messages, archiveDir, &result.Stats, roots...); err != nil {
-			return ImportResult{}, err
-		}
-		return result, nil
+	var result ImportResult
+	switch {
+	case opts.FromServer:
+		result, err = importPostboxServer(ctx, source.path, opts, dbPath, mediaTempDir)
+	case source.postbox:
+		result, err = importPostboxGo(ctx, source.path, opts, dbPath, mediaTempDir)
+	default:
+		result, err = importTDataGo(ctx, source.path, opts, dbPath, mediaTempDir)
 	}
-
-	result, err := importTDataGo(ctx, source.path, opts, dbPath, mediaTempDir)
 	if err != nil {
 		return ImportResult{}, err
 	}
 	result.Stats.SourcePathCanonical = true
 	archiveDir := importMediaArchiveDir(opts, dbPath)
-	roots := []string{mediaTempDir}
+	roots := append(result.mediaRoots, mediaTempDir)
 	if len(verifiedRefs) != 0 {
 		roots = append(roots, archiveRoot)
 	}
@@ -122,6 +116,10 @@ func Import(ctx context.Context, opts ImportOptions, dbPath string) (ImportResul
 	return result, nil
 }
 
+func errFromServerSource(path string) error {
+	return fmt.Errorf("--from-server needs a native Telegram for macOS source; %s is not one (Telegram Desktop tdata imports already read from Telegram's servers)", path)
+}
+
 func importMediaArchiveDir(opts ImportOptions, dbPath string) string {
 	if path := strings.TrimSpace(opts.MediaArchiveDir); path != "" {
 		return path
@@ -132,8 +130,17 @@ func importMediaArchiveDir(opts ImportOptions, dbPath string) string {
 // ValidateImportIdentity checks native account evidence before the CLI opens an
 // archive for writing. Import checks the extracted identity again, so a changed
 // source cannot use this preflight result as an authorization token.
-func ValidateImportIdentity(ctx context.Context, path string) error {
-	source := resolveImportSource(strings.TrimSpace(path))
+// A server import is identified by its authorized account after login, so
+// fromServer only checks that the source has exactly one native session.
+func ValidateImportIdentity(ctx context.Context, path string, fromServer bool) error {
+	source := resolveImportSource(strings.TrimSpace(path), fromServer)
+	if fromServer {
+		if !source.postbox {
+			return errFromServerSource(source.path)
+		}
+		_, err := postboxServerSession(source.path)
+		return err
+	}
 	if !source.postbox {
 		return nil
 	}
@@ -630,7 +637,13 @@ type importSource struct {
 	postbox bool
 }
 
-func resolveImportSource(path string) importSource {
+// resolveImportSource picks the import source. Server imports of the native
+// macOS session default to the Telegram for macOS group container even when
+// Telegram Desktop tdata exists.
+func resolveImportSource(path string, fromServer bool) importSource {
+	if path == "" && fromServer {
+		path = DefaultPostboxPath()
+	}
 	return resolveImportSourcePaths(path, DefaultPath(), DefaultPostboxPath())
 }
 

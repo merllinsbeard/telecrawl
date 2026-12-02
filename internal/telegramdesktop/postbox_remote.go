@@ -114,25 +114,10 @@ func preferredPostboxSessions(accountID string, sessions map[string]*postboxpkg.
 }
 
 func downloadPostboxRemoteMediaForSession(ctx context.Context, nativeSession *postboxpkg.NativeSession, messages []postboxpkg.MessageRecord, indexes []int, mediaTempDir string, opts ImportOptions) (postboxRemoteMediaStats, bool) {
-	storage, err := postboxSessionStorage(ctx, nativeSession)
+	client, err := newPostboxClient(ctx, nativeSession, opts)
 	if err != nil {
 		return postboxRemoteMediaStats{}, false
 	}
-	client := telegram.NewClient(telegramMacAPIID, telegramMacAPIHash, telegram.Options{
-		DC:             nativeSession.DCID,
-		SessionStorage: storage,
-		NoUpdates:      true,
-		AllowCDN:       true,
-		Middlewares:    []telegram.Middleware{newTelegramFloodWaitPolicy(opts.Progress)},
-		Device: telegram.DeviceConfig{
-			DeviceModel:    "Mac",
-			SystemVersion:  "macOS",
-			AppVersion:     "11.15",
-			SystemLangCode: "en-US",
-			LangPack:       "macos",
-			LangCode:       "en",
-		},
-	})
 	var stats postboxRemoteMediaStats
 	err = client.Run(ctx, func(ctx context.Context) error {
 		if _, err := client.Self(ctx); err != nil {
@@ -184,6 +169,66 @@ func downloadPostboxRemoteMediaForSession(ctx context.Context, nativeSession *po
 		return postboxRemoteMediaStats{}, false
 	}
 	return stats, true
+}
+
+// newPostboxClient builds a Telegram client on the native macOS session's
+// auth key. It does not start a login flow.
+func newPostboxClient(ctx context.Context, nativeSession *postboxpkg.NativeSession, opts ImportOptions) (*telegram.Client, error) {
+	storage, err := postboxSessionStorage(ctx, nativeSession)
+	if err != nil {
+		return nil, err
+	}
+	return telegram.NewClient(telegramMacAPIID, telegramMacAPIHash, telegram.Options{
+		DC:             nativeSession.DCID,
+		SessionStorage: storage,
+		NoUpdates:      true,
+		AllowCDN:       true,
+		Middlewares:    []telegram.Middleware{newTelegramFloodWaitPolicy(opts.Progress)},
+		Device: telegram.DeviceConfig{
+			DeviceModel:    "Mac",
+			SystemVersion:  "macOS",
+			AppVersion:     "11.15",
+			SystemLangCode: "en-US",
+			LangPack:       "macos",
+			LangCode:       "en",
+		},
+	}), nil
+}
+
+// importPostboxServer imports the account behind a native macOS source from
+// Telegram's servers, the way tdata imports work. It reads only the session in
+// accounts-shared-data, never the Postbox database or its key.
+func importPostboxServer(ctx context.Context, sourcePath string, opts ImportOptions, dbPath, mediaTempDir string) (ImportResult, error) {
+	nativeSession, err := postboxServerSession(sourcePath)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	client, err := newPostboxClient(ctx, nativeSession, opts)
+	if err != nil {
+		return ImportResult{}, fmt.Errorf("load Telegram for macOS session: %w", err)
+	}
+	return importServerAccount(ctx, client, "postbox-server", sourcePath, opts, dbPath, mediaTempDir)
+}
+
+// postboxServerSession returns the single native session a server import uses.
+func postboxServerSession(sourcePath string) (*postboxpkg.NativeSession, error) {
+	sources, err := postboxpkg.DiscoverSources(sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	sessions := postboxNativeSessions(sources)
+	if len(sessions) == 0 {
+		return nil, errors.New("no authorized Telegram for macOS session found in accounts-shared-data; log in to Telegram for macOS and retry")
+	}
+	ids := make([]string, 0, len(sessions))
+	for id := range sessions {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if len(ids) > 1 {
+		return nil, fmt.Errorf("--from-server imports one account; found %s; pass one account directory with --path", strings.Join(ids, ", "))
+	}
+	return sessions[ids[0]], nil
 }
 
 func postboxSessionStorage(ctx context.Context, nativeSession *postboxpkg.NativeSession) (*session.StorageMemory, error) {
